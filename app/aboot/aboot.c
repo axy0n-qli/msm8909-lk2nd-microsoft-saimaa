@@ -55,6 +55,11 @@
 #include <sha.h>
 #endif
 #include <platform/iomap.h>
+#include <reg.h>
+extern int diag_dryrun;
+extern int diag_keepdisp;
+extern void diag_info(const char *reason);
+extern void diag_fb_preserve(void);
 #include <boot_device.h>
 #include <boot_verifier.h>
 #include <decompress.h>
@@ -803,6 +808,16 @@ unsigned char* generate_mac_address()
 }
 
 typedef void entry_func_ptr(unsigned, unsigned, unsigned*);
+void diag_display_on(void)
+{
+	target_display_init(device.display_panel);
+}
+
+const char *diag_display_panel(void)
+{
+	return device.display_panel;
+}
+
 void boot_linux(void *kernel, unsigned *tags,
 		const char *cmdline, unsigned machtype,
 		void *ramdisk, unsigned ramdisk_size)
@@ -878,7 +893,8 @@ void boot_linux(void *kernel, unsigned *tags,
 
 	/* Turn off splash screen if enabled */
 #if DISPLAY_SPLASH_SCREEN
-	target_display_shutdown();
+	if (!diag_keepdisp)
+		target_display_shutdown();
 #endif
 
 
@@ -1489,6 +1505,9 @@ int boot_linux_from_mmc(void)
 	}
 	#endif
 
+	/* Keep the live UEFI scan-out buffer out of the kernel load range. */
+	diag_fb_preserve();
+
 	/* Move kernel, ramdisk and device tree to correct address */
 	memmove((void*) hdr->kernel_addr, kernel_start_addr, kernel_size);
 	memmove((void*) hdr->ramdisk_addr, (char *)(image_addr + page_size + kernel_actual), hdr->ramdisk_size);
@@ -1698,6 +1717,9 @@ int boot_linux_from_flash(void)
 		/* Second image loading not implemented. */
 		ASSERT(0);
 	}
+
+	/* Keep the live UEFI scan-out buffer out of the kernel load range. */
+	diag_fb_preserve();
 
 	/* Move kernel and ramdisk to correct address */
 	memmove((void*) hdr->kernel_addr, (char*) (image_addr + page_size), hdr->kernel_size);
@@ -2537,9 +2559,59 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 	}
 #endif
 
+	/* Keep the live UEFI scan-out buffer out of the kernel load range. */
+	diag_fb_preserve();
+
 	/* Load ramdisk & kernel */
 	memmove((void*) hdr->ramdisk_addr, ptr + page_size + kernel_actual, hdr->ramdisk_size);
 	memmove((void*) hdr->kernel_addr, (char*) (kernel_start_addr), kernel_size);
+
+	if (diag_dryrun) {
+		/* DIAGNOSTIC DRY RUN: prepare the DTB like boot_linux() but do not jump.
+		 * Stage the final DTB so it can be fetched with `fastboot get_staged`. */
+		unsigned char *final_cmdline;
+		unsigned char *mac;
+		int uret;
+		unsigned dtb_sz = 0;
+		char diagbuf[160];
+
+		diag_info("DIAG: dry-run boot prep start");
+		snprintf(diagbuf, sizeof(diagbuf),
+			 "DIAG: hdr kern=%p/%u rd=%p/%u tags=%p cmd='%s'",
+			 (void*)hdr->kernel_addr, kernel_size,
+			 (void*)hdr->ramdisk_addr, hdr->ramdisk_size,
+			 (void*)hdr->tags_addr, (const char*)hdr->cmdline);
+		diag_info(diagbuf);
+		/* Check the appended DTB magic at the copied kernel location was cleared */
+		snprintf(diagbuf, sizeof(diagbuf),
+			 "DIAG: copied kernel+0x59a200 magic=%08x",
+			 readl(hdr->kernel_addr + 0x59a200));
+		diag_info(diagbuf);
+		final_cmdline = update_cmdline((const char*)hdr->cmdline);
+		diag_info("DIAG: calling update_device_tree");
+		{
+			void *tags = (void*)hdr->tags_addr;
+			unsigned char *rd = (void*)hdr->ramdisk_addr;
+			unsigned rd_size = hdr->ramdisk_size;
+			mac = generate_mac_address();
+			uret = update_device_tree(tags, (const char*)final_cmdline,
+						  rd, rd_size, mac, IS_ARM64(kptr));
+			snprintf(diagbuf, sizeof(diagbuf),
+				 "DIAG: update_device_tree ret=%d", uret);
+			diag_info(diagbuf);
+			if (uret == 0) {
+				dtb_sz = fdt_totalsize(tags);
+				snprintf(diagbuf, sizeof(diagbuf),
+					 "DIAG: final DTB size=%u staging", dtb_sz);
+				diag_info(diagbuf);
+				fastboot_stage(tags, dtb_sz);
+				return;
+			}
+		}
+		free(final_cmdline);
+		fastboot_fail("update_device_tree failed");
+		return;
+	}
 
 	fastboot_okay("");
 	fastboot_stop();
@@ -3950,9 +4022,18 @@ void aboot_init(const struct app_descriptor *app)
 
 	/* Display splash screen if enabled */
 #if DISPLAY_SPLASH_SCREEN
-	dprintf(SPEW, "Display Init: Start\n");
-	target_display_init(device.display_panel);
-	dprintf(SPEW, "Display Init: Done\n");
+	/*
+	 * Lumia note: with an empty panel name oem_panel_select() falls back
+	 * to an hw-id-based default (e.g. HX8394D 720p) and reprograms MDSS
+	 * for a panel this device does not have, blanking the UEFI splash at
+	 * handoff. Only run display init when a panel was explicitly asked
+	 * for; manual probing stays available via "fastboot oem disp-on".
+	 */
+	if (device.display_panel[0]) {
+		dprintf(SPEW, "Display Init: Start\n");
+		target_display_init(device.display_panel);
+		dprintf(SPEW, "Display Init: Done\n");
+	}
 #endif
 
 

@@ -54,6 +54,7 @@ static struct dt_entry *platform_dt_match_best(struct dt_entry_node *dt_list);
 static int update_dtb_entry_node(struct dt_entry_node *dt_list, uint32_t dtb_info);
 extern int target_is_emmc_boot(void);
 extern uint32_t target_dev_tree_mem(void *fdt, uint32_t memory_node_offset);
+extern void diag_info(const char *reason);
 /* TODO: This function needs to be moved to target layer to check violations
  * against all the other regions as well.
  */
@@ -1355,6 +1356,31 @@ int dev_tree_add_mem_info(void *fdt, uint32_t offset, uint64_t addr, uint64_t si
 	return ret;
 }
 
+/* Mainline DTS names the node "memory@<base>" (unit address), older
+ * bootloaders/files use plain "/memory". Accept both. */
+static int dev_tree_find_memory_node(const void *fdt)
+{
+	int offset, node;
+	const char *name;
+
+	offset = fdt_path_offset(fdt, "/memory");
+	if (offset >= 0)
+		return offset;
+
+	node = fdt_path_offset(fdt, "/");
+	if (node < 0)
+		return node;
+
+	fdt_for_each_subnode(offset, fdt, node) {
+		name = fdt_get_name(fdt, offset, NULL);
+		if (name && !strncmp(name, "memory", 6) &&
+		    (name[6] == '\0' || name[6] == '@'))
+			return offset;
+	}
+
+	return -FDT_ERR_NOTFOUND;
+}
+
 /* Top level function that updates the device tree. */
 int update_device_tree(void *fdt, const char *cmdline,
 					   void *ramdisk, uint32_t ramdisk_size, unsigned char* mac,
@@ -1363,6 +1389,7 @@ int update_device_tree(void *fdt, const char *cmdline,
 	int ret = 0;
 	uint32_t offset;
 
+	diag_info("DIAG: udt enter");
 	/* Check the device tree header */
 	ret = fdt_check_header(fdt) || fdt_check_header_ext(fdt);
 	if (ret)
@@ -1371,12 +1398,14 @@ int update_device_tree(void *fdt, const char *cmdline,
 		return ret;
 	}
 
+	diag_info("DIAG: udt header ok");
 	if (check_aboot_addr_range_overlap((uint32_t)fdt,
 				(fdt_totalsize(fdt) + DTB_PAD_SIZE))) {
 		dprintf(CRITICAL, "Error: Fdt addresses overlap with aboot addresses.\n");
 		return ret;
 	}
 
+	diag_info("DIAG: udt open_into");
 	/* Add padding to make space for new nodes and properties. */
 	ret = fdt_open_into(fdt, fdt, fdt_totalsize(fdt) + DTB_PAD_SIZE);
 	if (ret!= 0)
@@ -1385,8 +1414,9 @@ int update_device_tree(void *fdt, const char *cmdline,
 		return ret;
 	}
 
+	diag_info("DIAG: udt find_memory");
 	/* Get offset of the memory node */
-	ret = fdt_path_offset(fdt, "/memory");
+	ret = dev_tree_find_memory_node(fdt);
 	if (ret < 0)
 	{
 		dprintf(CRITICAL, "Could not find memory node.\n");
@@ -1395,13 +1425,16 @@ int update_device_tree(void *fdt, const char *cmdline,
 
 	offset = ret;
 
+	diag_info("DIAG: udt target_dev_tree_mem");
 	ret = target_dev_tree_mem(fdt, offset);
+	diag_info("DIAG: udt target_dev_tree_mem returned");
 	if(ret)
 	{
 		dprintf(CRITICAL, "ERROR: Cannot update memory node\n");
 		return ret;
 	}
 
+	diag_info("DIAG: udt find_chosen");
 	/* Get offset of the chosen node */
 	ret = fdt_path_offset(fdt, "/chosen");
 	if (ret < 0)
@@ -1429,6 +1462,7 @@ int update_device_tree(void *fdt, const char *cmdline,
 		}
 	}
 
+	diag_info("DIAG: udt set_initrd");
 	if (ramdisk_size) {
 		/* Adding the initrd-start to the chosen node */
 		ret = fdt_setprop_u32(fdt, offset, "linux,initrd-start",
@@ -1518,9 +1552,13 @@ int update_device_tree(void *fdt, const char *cmdline,
 	}
 
 #if WITH_LK2ND
+	diag_info("DIAG: udt lk2nd_update_device_tree");
 	lk2nd_update_device_tree(fdt, cmdline, arm64);
+	diag_info("DIAG: udt lk2nd_update_device_tree returned");
 #endif
+	diag_info("DIAG: udt fdt_pack");
 	fdt_pack(fdt);
+	diag_info("DIAG: udt done");
 
 	return ret;
 }

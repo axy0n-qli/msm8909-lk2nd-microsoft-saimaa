@@ -12,6 +12,7 @@
 
 struct lk2nd_device lk2nd_dev = {0};
 extern struct board_data board;
+extern void diag_info(const char *reason);
 
 static void dump_board()
 {
@@ -518,22 +519,30 @@ int main(int argc, char *argv[]) {
 
 void lk2nd_update_device_tree(void *fdt, const char *cmdline, bool arm64)
 {
+	diag_info("DIAG: lk2nd_udt enter");
 	/* Don't touch lk2nd/downstream dtb */
 	if (lk2nd_cmdline_scan(cmdline, "androidboot.hardware=qcom") ||
 	    lk2nd_cmdline_scan(cmdline, "androidboot.hardware=bacon") ||
-	    lk2nd_cmdline_scan(cmdline, "lk2nd"))
+	    lk2nd_cmdline_scan(cmdline, "lk2nd")) {
+		diag_info("DIAG: lk2nd_udt early return");
 		return;
+	}
 
-	if (lk2nd_dev.panel.compatible)
+	if (lk2nd_dev.panel.compatible) {
+		diag_info("DIAG: lk2nd panel");
 		lk2nd_update_panel_compatible(fdt);
+	}
 
 #if TARGET_MSM8916
 	smb1360_update_device_tree(fdt);
 #endif
+	diag_info("DIAG: lk2nd rproc");
 	lk2nd_rproc_update_dev_tree(fdt);
 
 #ifdef SMP_SPIN_TABLE_BASE
+	diag_info("DIAG: lk2nd spin table");
 	smp_spin_table_setup((struct smp_spin_table*)SMP_SPIN_TABLE_BASE, fdt, arm64,
 			     lk2nd_cmdline_scan(cmdline, "lk2nd.spin-table=force"));
 #endif
+	diag_info("DIAG: lk2nd_udt done");
 }

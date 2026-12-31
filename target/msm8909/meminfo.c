@@ -34,6 +34,7 @@
 #include <libfdt.h>
 #include <platform/iomap.h>
 #include <dev_tree.h>
+extern void diag_info(const char *reason);
 
 uint32_t target_dev_tree_mem(void *fdt, uint32_t memory_node_offset)
 {
@@ -42,8 +43,10 @@ uint32_t target_dev_tree_mem(void *fdt, uint32_t memory_node_offset)
 	int ret = 0;
 	uint32_t len = 0;
 
+	diag_info("DIAG: tdtm enter");
 	/* Make sure RAM partition table is initialized */
 	ASSERT(smem_ram_ptable_init_v1());
+	diag_info("DIAG: tdtm ptable init ok");
 
 	len = smem_get_ram_ptable_len();
 
@@ -55,12 +58,13 @@ uint32_t target_dev_tree_mem(void *fdt, uint32_t memory_node_offset)
 		if((ptn_entry.category == SDRAM) &&
 			(ptn_entry.type == SYS_MEMORY))
 		{
-
+			diag_info("DIAG: tdtm add region");
 			/* Pass along all other usable memory regions to Linux */
 			ret = dev_tree_add_mem_info(fdt,
 							memory_node_offset,
 							ptn_entry.start,
 							ptn_entry.size);
+			diag_info("DIAG: tdtm add region ok");
 
 			if (ret)
 			{
@@ -70,6 +74,7 @@ uint32_t target_dev_tree_mem(void *fdt, uint32_t memory_node_offset)
 		}
 	}
 target_dev_tree_mem_err:
+	diag_info("DIAG: tdtm exit");
 
 	return ret;
 }
