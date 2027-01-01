@@ -92,10 +92,8 @@ static int fsboot_fs_load_img(char *dev_name, void* target, size_t sz)
 	}
 	fs_close_dir(dirh);
 
-	if (target && path_valid) {
+	if (target && path_valid)
 		ret = fs_load_file(image_path, target, sz);
-		dprintf(INFO, "DBG fs_load_file %s ret=%d\n", image_path, (int)ret);
-	}
 
 	if (ret >= 0 && path_valid && !fs_boot_data.dev) {
 		fs_boot_data.rproc_mode = fsboot_load_rproc_mode("/mnt/lk2nd_rproc_mode");
