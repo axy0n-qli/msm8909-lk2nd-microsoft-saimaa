@@ -264,8 +264,19 @@ uint32_t target_volume_down()
 		/* Active low signal. */
 		return !status;
 	} else {
-		/* Volume down button tied in with PMIC RESIN. */
-		return pm8x41_resin_status();
+		/* Volume down button tied in with PMIC RESIN.
+		 *
+		 * Lumia 550 note: the bootloader is entered by powering on
+		 * with volume-down held, so RESIN is always active when LK
+		 * starts that way. Reporting it as KEY_VOLUMEDOWN made
+		 * aboot_init() skip the whole normal boot path (including
+		 * the microSD boot.img) and go straight to fastboot, so an
+		 * inserted SD card was never booted. Do not interpret RESIN
+		 * as volume-down on this target; fastboot remains reachable
+		 * through the reboot-mode register and as the fallback when
+		 * normal boot fails.
+		 */
+		return 0;
 	}
 }
 
