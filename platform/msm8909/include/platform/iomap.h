@@ -117,6 +117,7 @@
 
 /* SDCC */
 #define SDC1_HDRV_PULL_CTL          (TLMM_BASE_ADDR + 0x10A000)
+#define SDC2_HDRV_PULL_CTL          (TLMM_BASE_ADDR + 0x109000)
 #define SDCC1_BCR                   (CLK_CTL_BASE + 0x42000) /* block reset*/
 #define SDCC1_APPS_CBCR             (CLK_CTL_BASE + 0x42018) /* branch ontrol */
 #define SDCC1_AHB_CBCR              (CLK_CTL_BASE + 0x4201C)

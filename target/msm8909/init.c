@@ -108,6 +108,8 @@ static struct ptable flash_ptable;
 struct qpic_nand_init_config config;
 
 struct mmc_device *dev;
+struct mmc_device *emmc_dev;
+struct mmc_device *sdcard_dev;
 
 static uint32_t mmc_pwrctl_base[] =
 	{ MSM_SDC1_BASE, MSM_SDC2_BASE };
@@ -118,7 +120,7 @@ static uint32_t mmc_sdhci_base[] =
 static uint32_t  mmc_sdc_pwrctl_irq[] =
 	{ SDCC1_PWRCTL_IRQ, SDCC2_PWRCTL_IRQ };
 
-static void set_sdc_power_ctrl(void);
+static void set_sdc_power_ctrl(uint8_t slot);
 static void set_ebi2_config(void);
 
 void update_ptable_names(void)
@@ -174,32 +176,46 @@ int target_is_emmc_boot(void)
 void target_sdc_init()
 {
 	struct mmc_config_data config;
+	struct mmc_config_data sd_config;
 
-	/* Set drive strength & pull ctrl values */
-	set_sdc_power_ctrl();
-
+	/* Slot 1: eMMC (8-bit) */
 	config.bus_width = DATA_BUS_WIDTH_8BIT;
 	config.max_clk_rate = MMC_CLK_177MHZ;
-
-	/* Try slot 1*/
 	config.slot         = 1;
 	config.sdhc_base    = mmc_sdhci_base[config.slot - 1];
 	config.pwrctl_base  = mmc_pwrctl_base[config.slot - 1];
 	config.pwr_irq      = mmc_sdc_pwrctl_irq[config.slot - 1];
 	config.hs400_support = 0;
 
-	if (!(dev = mmc_init(&config))) {
-	/* Try slot 2 */
-		config.slot         = 2;
-		config.max_clk_rate = MMC_CLK_200MHZ;
-		config.sdhc_base    = mmc_sdhci_base[config.slot - 1];
-		config.pwrctl_base  = mmc_pwrctl_base[config.slot - 1];
-		config.pwr_irq      = mmc_sdc_pwrctl_irq[config.slot - 1];
+	dprintf(SPEW, "initialising mmc slot 1 (eMMC)\n");
+	set_sdc_power_ctrl(config.slot);
+	emmc_dev = mmc_init(&config);
+	if (!emmc_dev)
+		dprintf(CRITICAL, "FAILED TO INIT EMMC mmc_slot = %u\n", config.slot);
 
-		if (!(dev = mmc_init(&config))) {
-			dprintf(CRITICAL, "mmc init failed!");
-			ASSERT(0);
-		}
+	/* Slot 2: microSD (4-bit). Always probe it so fs_boot can boot from SD. */
+	sd_config.bus_width = DATA_BUS_WIDTH_4BIT;
+	sd_config.max_clk_rate = MMC_CLK_200MHZ;
+	sd_config.slot         = 2;
+	sd_config.sdhc_base    = mmc_sdhci_base[sd_config.slot - 1];
+	sd_config.pwrctl_base  = mmc_pwrctl_base[sd_config.slot - 1];
+	sd_config.pwr_irq      = mmc_sdc_pwrctl_irq[sd_config.slot - 1];
+	sd_config.hs400_support = 0;
+
+	dprintf(SPEW, "initialising mmc slot 2 (SD card)\n");
+	set_sdc_power_ctrl(sd_config.slot);
+	sdcard_dev = mmc_init(&sd_config);
+	if (!sdcard_dev)
+		dprintf(INFO, "SD card not found on mmc slot 2\n");
+
+	if (emmc_dev)
+		dev = emmc_dev;
+	else
+		dev = sdcard_dev;
+
+	if (!emmc_dev && !sdcard_dev) {
+		dprintf(CRITICAL, "mmc init failed!");
+		ASSERT(0);
 	}
 }
 
@@ -265,27 +281,36 @@ static void target_keystatus()
 
 }
 
-static void set_sdc_power_ctrl()
+static void set_sdc_power_ctrl(uint8_t slot)
 {
-	/* Drive strength configs for sdc pins */
-	struct tlmm_cfgs sdc1_hdrv_cfg[] =
-	{
-		{ SDC1_CLK_HDRV_CTL_OFF,  TLMM_CUR_VAL_16MA, TLMM_HDRV_MASK, SDC1_HDRV_PULL_CTL },
-		{ SDC1_CMD_HDRV_CTL_OFF,  TLMM_CUR_VAL_10MA, TLMM_HDRV_MASK, SDC1_HDRV_PULL_CTL },
-		{ SDC1_DATA_HDRV_CTL_OFF, TLMM_CUR_VAL_10MA, TLMM_HDRV_MASK, SDC1_HDRV_PULL_CTL },
-	};
+	struct tlmm_cfgs sdc_hdrv_cfg[3];
+	struct tlmm_cfgs sdc_pull_cfg[3];
+	uint32_t reg;
 
-	/* Pull configs for sdc pins */
-	struct tlmm_cfgs sdc1_pull_cfg[] =
-	{
-		{ SDC1_CLK_PULL_CTL_OFF,  TLMM_NO_PULL, TLMM_PULL_MASK, SDC1_HDRV_PULL_CTL },
-		{ SDC1_CMD_PULL_CTL_OFF,  TLMM_PULL_UP, TLMM_PULL_MASK, SDC1_HDRV_PULL_CTL },
-		{ SDC1_DATA_PULL_CTL_OFF, TLMM_PULL_UP, TLMM_PULL_MASK, SDC1_HDRV_PULL_CTL },
-	};
+	if (slot == 1) {
+		reg = SDC1_HDRV_PULL_CTL;
+		sdc_hdrv_cfg[0] = (struct tlmm_cfgs){ SDC1_CLK_HDRV_CTL_OFF,  TLMM_CUR_VAL_16MA, TLMM_HDRV_MASK, reg };
+		sdc_hdrv_cfg[1] = (struct tlmm_cfgs){ SDC1_CMD_HDRV_CTL_OFF,  TLMM_CUR_VAL_10MA, TLMM_HDRV_MASK, reg };
+		sdc_hdrv_cfg[2] = (struct tlmm_cfgs){ SDC1_DATA_HDRV_CTL_OFF, TLMM_CUR_VAL_10MA, TLMM_HDRV_MASK, reg };
+		sdc_pull_cfg[0] = (struct tlmm_cfgs){ SDC1_CLK_PULL_CTL_OFF,  TLMM_NO_PULL, TLMM_PULL_MASK, reg };
+		sdc_pull_cfg[1] = (struct tlmm_cfgs){ SDC1_CMD_PULL_CTL_OFF,  TLMM_PULL_UP, TLMM_PULL_MASK, reg };
+		sdc_pull_cfg[2] = (struct tlmm_cfgs){ SDC1_DATA_PULL_CTL_OFF, TLMM_PULL_UP, TLMM_PULL_MASK, reg };
+	} else if (slot == 2) {
+		reg = SDC2_HDRV_PULL_CTL;
+		sdc_hdrv_cfg[0] = (struct tlmm_cfgs){ SDC2_CLK_HDRV_CTL_OFF,  TLMM_CUR_VAL_16MA, TLMM_HDRV_MASK, reg };
+		sdc_hdrv_cfg[1] = (struct tlmm_cfgs){ SDC2_CMD_HDRV_CTL_OFF,  TLMM_CUR_VAL_10MA, TLMM_HDRV_MASK, reg };
+		sdc_hdrv_cfg[2] = (struct tlmm_cfgs){ SDC2_DATA_HDRV_CTL_OFF, TLMM_CUR_VAL_10MA, TLMM_HDRV_MASK, reg };
+		sdc_pull_cfg[0] = (struct tlmm_cfgs){ SDC2_CLK_PULL_CTL_OFF,  TLMM_NO_PULL, TLMM_PULL_MASK, reg };
+		sdc_pull_cfg[1] = (struct tlmm_cfgs){ SDC2_CMD_PULL_CTL_OFF,  TLMM_PULL_UP, TLMM_PULL_MASK, reg };
+		sdc_pull_cfg[2] = (struct tlmm_cfgs){ SDC2_DATA_PULL_CTL_OFF, TLMM_PULL_UP, TLMM_PULL_MASK, reg };
+	} else {
+		dprintf(CRITICAL, "Unsupported SDC slot %u\n", slot);
+		return;
+	}
 
 	/* Set the drive strength & pull control values */
-	tlmm_set_hdrive_ctrl(sdc1_hdrv_cfg, ARRAY_SIZE(sdc1_hdrv_cfg));
-	tlmm_set_pull_ctrl(sdc1_pull_cfg, ARRAY_SIZE(sdc1_pull_cfg));
+	tlmm_set_hdrive_ctrl(sdc_hdrv_cfg, ARRAY_SIZE(sdc_hdrv_cfg));
+	tlmm_set_pull_ctrl(sdc_pull_cfg, ARRAY_SIZE(sdc_pull_cfg));
 }
 
 static void set_ebi2_config()
@@ -623,8 +648,14 @@ void target_uninit(void)
 
 	if (platform_boot_dev_isemmc())
 	{
-		mmc_put_card_to_sleep(dev);
-		sdhci_mode_disable(&dev->host);
+		if (emmc_dev) {
+			mmc_put_card_to_sleep(emmc_dev);
+			sdhci_mode_disable(&emmc_dev->host);
+		}
+		if (sdcard_dev) {
+			mmc_put_card_to_sleep(sdcard_dev);
+			sdhci_mode_disable(&sdcard_dev->host);
+		}
 	}
 
 	if (crypto_initialized())
