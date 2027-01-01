@@ -76,9 +76,6 @@ unsigned check_hard_reboot_mode(void)
 	hard_restart_reason = REG_READ(PON_SOFT_RB_SPARE);
 	REG_WRITE(PON_SOFT_RB_SPARE, hard_restart_reason & 0x03);
 
-	dprintf(INFO, "DBG hard_reboot raw=0x%02x mode=%d\n",
-		hard_restart_reason, (hard_restart_reason & 0xFC) >> 2);
-
 	/* Extract the bits 5 to 7 and return */
 	return (hard_restart_reason & 0xFC) >> 2;
 }

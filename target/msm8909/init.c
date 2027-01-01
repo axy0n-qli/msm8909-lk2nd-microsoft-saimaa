@@ -282,22 +282,12 @@ uint32_t target_volume_down()
 
 static void target_keystatus()
 {
-	uint32_t resin;
-	uint32_t vup;
-
 	keys_init();
-
-	resin = pm8x41_resin_status();
-	vup = target_volume_up();
-
-	dprintf(INFO, "DBG keystatus resin=%d vup=%d pon=%d poff1=%d poff2=%d\n",
-		resin, vup, pm8x41_get_pon_reason(),
-		pm8x41_get_pon_poff_reason1(), pm8x41_get_pon_poff_reason2());
 
 	if(target_volume_down())
 		keys_post_event(KEY_VOLUMEDOWN, 1);
 
-	if(vup)
+	if(target_volume_up())
 		keys_post_event(KEY_VOLUMEUP, 1);
 
 }

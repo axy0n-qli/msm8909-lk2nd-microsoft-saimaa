@@ -4075,20 +4075,11 @@ void aboot_init(const struct app_descriptor *app)
 		boot_into_fastboot = true;
 	#endif
 
-	dprintf(INFO, "DBG aboot after_keys fb=%d rec=%d vu=%d vd=%d home=%d back=%d\n",
-		boot_into_fastboot, boot_into_recovery,
-		keys_get_state(KEY_VOLUMEUP), keys_get_state(KEY_VOLUMEDOWN),
-		keys_get_state(KEY_HOME), keys_get_state(KEY_BACK));
-
 #if USE_PON_REBOOT_REG
 	reboot_mode = check_hard_reboot_mode();
 #else
 	reboot_mode = check_reboot_mode();
 #endif
-
-	dprintf(INFO, "DBG aboot after_mode fb=%d rec=%d mode=%d\n",
-		boot_into_fastboot, boot_into_recovery, reboot_mode);
-
 	if (reboot_mode == RECOVERY_MODE)
 	{
 		boot_into_recovery = 1;
