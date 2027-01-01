@@ -2378,6 +2378,7 @@ void cmd_boot(const char *arg, void *data, unsigned sz)
 	unsigned int kernel_size = 0;
 	unsigned int scratch_offset = 0;
 
+	dprintf(INFO, "DBG cmd_boot entry sz=%u\n", sz);
 
 #if VERIFIED_BOOT
 	if(!device.is_unlocked)
@@ -4118,6 +4119,7 @@ void aboot_init(const struct app_descriptor *app)
 #endif
 
 normal_boot:
+	dprintf(INFO, "DBG normal_boot fb=%d rec=%d\n", boot_into_fastboot, boot_into_recovery);
 	if (!boot_into_fastboot)
 	{
 		if (target_is_emmc_boot())
@@ -4125,9 +4127,13 @@ normal_boot:
 			if (!boot_into_recovery) {
 				/* Try to boot from first fs we can find */
 				ssize_t loaded_file = fsboot_boot_first(target_get_scratch_address(), target_get_max_flash_size());
+				dprintf(INFO, "DBG fsboot ret=%d\n", (int)loaded_file);
 
-				if (loaded_file > 0)
+				if (loaded_file > 0) {
+					dprintf(INFO, "DBG cmd_boot enter\n");
 					cmd_boot(NULL, target_get_scratch_address(), target_get_max_flash_size());
+					dprintf(INFO, "DBG cmd_boot return\n");
+				}
 
 				dprintf(CRITICAL, "Unable to load boot.img from ext2. Continuing legacy boot\n");
 			}
